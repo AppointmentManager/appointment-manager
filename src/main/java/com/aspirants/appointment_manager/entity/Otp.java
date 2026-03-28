@@ -19,11 +19,11 @@ public class Otp {
     private Long otpId;
 
     @NotBlank(message = "Recipient is required")
-    @Column(name = "recipient", nullable = false)
+    @Column(name = "phone_no", nullable = false)
     private String recipient;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "channel", nullable = false, length = 20)
+    @Column(name = "channel", nullable = true, length = 20)
     private OtpChannel channel;
 
     @NotBlank(message = "OTP code is required")
