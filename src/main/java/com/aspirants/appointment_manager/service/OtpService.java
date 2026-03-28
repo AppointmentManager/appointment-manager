@@ -1,6 +1,7 @@
 package com.aspirants.appointment_manager.service;
 
 import com.aspirants.appointment_manager.entity.Otp;
+import com.aspirants.appointment_manager.enums.OtpChannel;
 import com.aspirants.appointment_manager.exception.ExpiredOtpException;
 import com.aspirants.appointment_manager.exception.InvalidOtpException;
 import com.aspirants.appointment_manager.exception.OtpRateLimitException;
@@ -19,6 +20,7 @@ public class OtpService {
 
     private final OtpRepository otpRepository;
     private final SmsService smsService;
+    private final EmailService emailService;
     private final SecureRandom secureRandom;
 
     @Value("${otp.expiration}")
@@ -33,19 +35,20 @@ public class OtpService {
     @Value("${otp.rate.limit.minutes}")
     private Integer rateLimitMinutes;
 
-    public OtpService(OtpRepository otpRepository, SmsService smsService) {
+    public OtpService(OtpRepository otpRepository, SmsService smsService, EmailService emailService) {
         this.otpRepository = otpRepository;
         this.smsService = smsService;
+        this.emailService = emailService;
         this.secureRandom = new SecureRandom();
     }
 
     /**
-     * Generate and send OTP to phone number
+     * Generate and send OTP to a recipient
      */
     @Transactional
-    public void generateAndSendOtp(String phoneNo) {
+    public void generateAndSendOtp(String recipient, OtpChannel channel) {
         // Check rate limiting
-        checkRateLimit(phoneNo);
+        checkRateLimit(recipient, channel);
 
         // Generate OTP
         String otpCode = generateOtpCode();
@@ -54,20 +57,24 @@ public class OtpService {
         LocalDateTime expiresAt = LocalDateTime.now().plusSeconds(otpExpiration);
 
         // Save OTP to database
-        Otp otp = new Otp(phoneNo, otpCode, expiresAt);
+        Otp otp = new Otp(recipient, channel, otpCode, expiresAt);
         otpRepository.save(otp);
 
-        // Send OTP via SMS
-        smsService.sendOtp(phoneNo, otpCode);
+        if (channel == OtpChannel.EMAIL) {
+            emailService.sendOtp(recipient, otpCode);
+        } else {
+            smsService.sendOtp(recipient, otpCode);
+        }
     }
 
     /**
-     * Verify OTP for phone number
+     * Verify OTP for a recipient
      */
     @Transactional
-    public boolean verifyOtp(String phoneNo, String otpCode) {
-        // Find the latest valid OTP for this phone number
-        Optional<Otp> otpOptional = otpRepository.findLatestValidOtp(phoneNo, LocalDateTime.now());
+    public boolean verifyOtp(String recipient, OtpChannel channel, String otpCode) {
+        Optional<Otp> otpOptional = otpRepository
+                .findFirstByRecipientAndChannelAndIsVerifiedFalseAndExpiresAtAfterOrderByCreatedAtDesc(
+                        recipient, channel, LocalDateTime.now());
 
         if (otpOptional.isEmpty()) {
             throw new InvalidOtpException("Invalid or expired OTP");
@@ -104,9 +111,9 @@ public class OtpService {
     /**
      * Check if user has exceeded rate limit for OTP requests
      */
-    private void checkRateLimit(String phoneNo) {
+    private void checkRateLimit(String recipient, OtpChannel channel) {
         LocalDateTime since = LocalDateTime.now().minusMinutes(rateLimitMinutes);
-        List<Otp> recentOtps = otpRepository.findRecentOtpsByPhoneNo(phoneNo, since);
+        List<Otp> recentOtps = otpRepository.findRecentOtps(recipient, channel, since);
 
         if (recentOtps.size() >= maxAttempts) {
             throw new OtpRateLimitException(

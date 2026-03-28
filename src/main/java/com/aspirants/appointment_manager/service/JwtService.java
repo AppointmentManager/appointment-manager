@@ -24,12 +24,17 @@ public class JwtService {
     /**
      * Generate JWT token for authenticated user
      */
-    public String generateToken(Long userId, String phoneNo) {
+    public String generateToken(Long userId, String principal) {
+        if (principal == null || principal.trim().isEmpty()) {
+            throw new IllegalArgumentException("Token principal is required");
+        }
+
+        String normalizedPrincipal = principal.trim();
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", userId);
-        claims.put("phoneNo", phoneNo);
+        claims.put("principal", normalizedPrincipal);
 
-        return createToken(claims, phoneNo);
+        return createToken(claims, normalizedPrincipal);
     }
 
     /**
@@ -59,9 +64,9 @@ public class JwtService {
     }
 
     /**
-     * Extract phone number from token
+     * Extract principal (phone or email) from token
      */
-    public String extractPhoneNo(String token) {
+    public String extractPrincipal(String token) {
         return extractAllClaims(token).getSubject();
     }
 

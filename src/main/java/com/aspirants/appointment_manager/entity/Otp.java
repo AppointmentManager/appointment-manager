@@ -1,8 +1,8 @@
 package com.aspirants.appointment_manager.entity;
 
+import com.aspirants.appointment_manager.enums.OtpChannel;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.hibernate.annotations.CreationTimestamp;
 
@@ -18,10 +18,13 @@ public class Otp {
     @Column(name = "otp_id")
     private Long otpId;
 
-    @NotBlank(message = "Phone number is required")
-    @Pattern(regexp = "^[0-9]{10}$", message = "Phone number must be 10 digits")
-    @Column(name = "phone_no", nullable = false)
-    private String phoneNo;
+    @NotBlank(message = "Recipient is required")
+    @Column(name = "recipient", nullable = false)
+    private String recipient;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "channel", nullable = false, length = 20)
+    private OtpChannel channel;
 
     @NotBlank(message = "OTP code is required")
     @Size(min = 6, max = 6, message = "OTP must be 6 digits")
@@ -42,8 +45,9 @@ public class Otp {
     public Otp() {
     }
 
-    public Otp(String phoneNo, String otpCode, LocalDateTime expiresAt) {
-        this.phoneNo = phoneNo;
+    public Otp(String recipient, OtpChannel channel, String otpCode, LocalDateTime expiresAt) {
+        this.recipient = recipient;
+        this.channel = channel;
         this.otpCode = otpCode;
         this.expiresAt = expiresAt;
         this.isVerified = false;
@@ -58,12 +62,20 @@ public class Otp {
         this.otpId = otpId;
     }
 
-    public String getPhoneNo() {
-        return phoneNo;
+    public String getRecipient() {
+        return recipient;
     }
 
-    public void setPhoneNo(String phoneNo) {
-        this.phoneNo = phoneNo;
+    public void setRecipient(String recipient) {
+        this.recipient = recipient;
+    }
+
+    public OtpChannel getChannel() {
+        return channel;
+    }
+
+    public void setChannel(OtpChannel channel) {
+        this.channel = channel;
     }
 
     public String getOtpCode() {
@@ -121,7 +133,8 @@ public class Otp {
     public String toString() {
         return "Otp{" +
                 "otpId=" + otpId +
-                ", phoneNo='" + phoneNo + '\'' +
+                ", recipient='" + recipient + '\'' +
+                ", channel=" + channel +
                 ", expiresAt=" + expiresAt +
                 ", isVerified=" + isVerified +
                 ", createdAt=" + createdAt +

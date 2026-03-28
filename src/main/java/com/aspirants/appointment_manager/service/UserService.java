@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -28,8 +29,14 @@ public class UserService {
     }
 
     public UserProfileResponse createUser(UserProfileRequest request) {
-        if (userRepository.existsByEmailId(request.getEmailId())) {
-            throw new DuplicateResourceException("User", "emailId", request.getEmailId());
+        String normalizedEmail = normalizeEmail(request.getEmailId());
+        String normalizedPhone = normalizePhone(request.getPhoneNo());
+
+        if (hasText(normalizedEmail) && userRepository.existsByEmailId(normalizedEmail)) {
+            throw new DuplicateResourceException("User", "emailId", normalizedEmail);
+        }
+        if (hasText(normalizedPhone) && userRepository.existsByPhoneNo(normalizedPhone)) {
+            throw new DuplicateResourceException("User", "phoneNo", normalizedPhone);
         }
 
         Address address = mapToAddressEntity(request.getAddress());
@@ -38,8 +45,8 @@ public class UserService {
         UserProfile user = new UserProfile();
         user.setFirstName(request.getFirstName());
         user.setLastName(request.getLastName());
-        user.setEmailId(request.getEmailId());
-        user.setPhoneNo(request.getPhoneNo());
+        user.setEmailId(normalizedEmail);
+        user.setPhoneNo(normalizedPhone);
         user.setBirthDate(request.getBirthDate());
         user.setGender(request.getGender());
         user.setAddress(address);
@@ -67,18 +74,34 @@ public class UserService {
         UserProfile user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
 
-        if (!user.getEmailId().equals(request.getEmailId()) &&
-                userRepository.existsByEmailId(request.getEmailId())) {
-            throw new DuplicateResourceException("User", "emailId", request.getEmailId());
+        String normalizedEmail = normalizeEmail(request.getEmailId());
+        String normalizedPhone = normalizePhone(request.getPhoneNo());
+        String currentEmail = normalizeEmail(user.getEmailId());
+        String currentPhone = normalizePhone(user.getPhoneNo());
+
+        if (!Objects.equals(currentEmail, normalizedEmail)
+                && hasText(normalizedEmail)
+                && userRepository.existsByEmailId(normalizedEmail)) {
+            throw new DuplicateResourceException("User", "emailId", normalizedEmail);
+        }
+        if (!Objects.equals(currentPhone, normalizedPhone)
+                && hasText(normalizedPhone)
+                && userRepository.existsByPhoneNo(normalizedPhone)) {
+            throw new DuplicateResourceException("User", "phoneNo", normalizedPhone);
         }
 
-        // Update address
-        updateAddress(user.getAddress(), request.getAddress());
+        // Update existing address or create one for OTP-created users
+        if (user.getAddress() == null) {
+            Address newAddress = mapToAddressEntity(request.getAddress());
+            user.setAddress(addressRepository.save(newAddress));
+        } else {
+            updateAddress(user.getAddress(), request.getAddress());
+        }
 
         user.setFirstName(request.getFirstName());
         user.setLastName(request.getLastName());
-        user.setEmailId(request.getEmailId());
-        user.setPhoneNo(request.getPhoneNo());
+        user.setEmailId(normalizedEmail);
+        user.setPhoneNo(normalizedPhone);
         user.setBirthDate(request.getBirthDate());
         user.setGender(request.getGender());
 
@@ -103,21 +126,35 @@ public class UserService {
     }
 
     /**
+     * Find user by email ID
+     */
+    @Transactional(readOnly = true)
+    public UserProfile findByEmailId(String emailId) {
+        return userRepository.findByEmailId(emailId).orElse(null);
+    }
+
+    /**
      * Create user from OTP verification (for new users)
      */
     public UserProfile createUserFromOtp(String phoneNo, String firstName, String lastName, String emailId) {
+        String normalizedPhone = normalizePhone(phoneNo);
+        String normalizedEmail = normalizeEmail(emailId);
+
         // Check if user already exists
-        if (userRepository.existsByPhoneNo(phoneNo)) {
-            throw new DuplicateResourceException("User", "phoneNo", phoneNo);
+        if (hasText(normalizedPhone) && userRepository.existsByPhoneNo(normalizedPhone)) {
+            throw new DuplicateResourceException("User", "phoneNo", normalizedPhone);
+        }
+        if (hasText(normalizedEmail) && userRepository.existsByEmailId(normalizedEmail)) {
+            throw new DuplicateResourceException("User", "emailId", normalizedEmail);
         }
 
         UserProfile user = new UserProfile();
-        user.setPhoneNo(phoneNo);
+        user.setPhoneNo(normalizedPhone);
         user.setFirstName(firstName != null ? firstName : "User");
         user.setLastName(lastName != null ? lastName : "");
-        user.setEmailId(emailId);
+        user.setEmailId(normalizedEmail);
         user.setIsActive(true);
-        user.setIsPhoneVerified(true);
+        user.setIsPhoneVerified(hasText(normalizedPhone));
 
         return userRepository.save(user);
     }
@@ -159,17 +196,20 @@ public class UserService {
     }
 
     private UserProfileResponse mapToResponse(UserProfile user) {
-        AddressDTO addressDTO = new AddressDTO(
-                user.getAddress().getAddressId(),
-                user.getAddress().getAddressLine1(),
-                user.getAddress().getAddressLine2(),
-                user.getAddress().getCity(),
-                user.getAddress().getState(),
-                user.getAddress().getCountry(),
-                user.getAddress().getPincode(),
-                user.getAddress().getLatitude(),
-                user.getAddress().getLongitude(),
-                user.getAddress().getType());
+        AddressDTO addressDTO = null;
+        if (user.getAddress() != null) {
+            addressDTO = new AddressDTO(
+                    user.getAddress().getAddressId(),
+                    user.getAddress().getAddressLine1(),
+                    user.getAddress().getAddressLine2(),
+                    user.getAddress().getCity(),
+                    user.getAddress().getState(),
+                    user.getAddress().getCountry(),
+                    user.getAddress().getPincode(),
+                    user.getAddress().getLatitude(),
+                    user.getAddress().getLongitude(),
+                    user.getAddress().getType());
+        }
 
         return new UserProfileResponse(
                 user.getUserId(),
@@ -182,5 +222,17 @@ public class UserService {
                 addressDTO,
                 user.getCreatedAt(),
                 user.getIsActive());
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private String normalizeEmail(String emailId) {
+        return hasText(emailId) ? emailId.trim().toLowerCase() : null;
+    }
+
+    private String normalizePhone(String phoneNo) {
+        return hasText(phoneNo) ? phoneNo.trim() : null;
     }
 }

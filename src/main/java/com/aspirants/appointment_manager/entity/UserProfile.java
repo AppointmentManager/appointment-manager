@@ -45,9 +45,8 @@ public class UserProfile {
     @Column(name = "email_id", unique = true)
     private String emailId;
 
-    @NotBlank(message = "Phone number is required")
     @Pattern(regexp = "^[0-9]{10}$", message = "Phone number must be 10 digits")
-    @Column(name = "phone_no", nullable = false, unique = true)
+    @Column(name = "phone_no", nullable = true, unique = true)
     private String phoneNo;
 
     @Column(name = "birth_date")
