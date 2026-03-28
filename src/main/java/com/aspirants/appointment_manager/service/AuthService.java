@@ -2,6 +2,8 @@ package com.aspirants.appointment_manager.service;
 
 import com.aspirants.appointment_manager.dto.*;
 import com.aspirants.appointment_manager.entity.UserProfile;
+import com.aspirants.appointment_manager.enums.OtpChannel;
+import com.aspirants.appointment_manager.exception.InvalidRequestException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,11 +21,12 @@ public class AuthService {
     }
 
     /**
-     * Send OTP to phone number
+     * Send OTP to phone number or email address
      */
     public SendOtpResponse sendOtp(SendOtpRequest request) {
-        otpService.generateAndSendOtp(request.getPhoneNo());
-        return new SendOtpResponse("OTP sent successfully", 300); // 5 minutes = 300 seconds
+        OtpTarget target = resolveTarget(request.getPhoneNo(), request.getEmailId());
+        otpService.generateAndSendOtp(target.recipient(), target.channel());
+        return new SendOtpResponse("OTP sent successfully", 300, target.recipient());
     }
 
     /**
@@ -31,33 +34,26 @@ public class AuthService {
      */
     @Transactional
     public VerifyOtpResponse verifyOtp(VerifyOtpRequest request) {
-        // Verify OTP
-        otpService.verifyOtp(request.getPhoneNo(), request.getOtp());
+        OtpTarget target = resolveTarget(request.getPhoneNo(), request.getEmailId());
+        otpService.verifyOtp(target.recipient(), target.channel(), request.getOtp());
 
-        // Check if user exists
-        UserProfile user = userService.findByPhoneNumber(request.getPhoneNo());
+        UserProfile user = target.channel() == OtpChannel.EMAIL
+                ? userService.findByEmailId(target.recipient())
+                : userService.findByPhoneNumber(target.recipient());
         boolean isNewUser = false;
 
         if (user == null) {
-            // Create new user
-            user = userService.createUserFromOtp(
-                    request.getPhoneNo(),
-                    request.getFirstName(),
-                    request.getLastName(),
-                    request.getEmailId());
+            String phoneNo = target.channel() == OtpChannel.PHONE ? target.recipient() : null;
+            String emailId = target.channel() == OtpChannel.EMAIL ? target.recipient() : null;
+            user = userService.createUserFromOtp(phoneNo, null, null, emailId);
             isNewUser = true;
-        } else {
-            // Update existing user's phone verification status if not already verified
-            if (!user.getIsPhoneVerified()) {
-                user.setIsPhoneVerified(true);
-            }
         }
 
         // Update last login
         userService.updateLastLogin(user.getUserId());
 
         // Generate JWT token
-        String token = jwtService.generateToken(user.getUserId(), user.getPhoneNo());
+        String token = jwtService.generateToken(user.getUserId(), resolvePrincipal(user));
 
         // Create response
         UserProfileResponse userResponse = mapToUserResponse(user);
@@ -94,5 +90,31 @@ public class AuthService {
                 addressDTO,
                 user.getCreatedAt(),
                 user.getIsActive());
+    }
+
+    private OtpTarget resolveTarget(String phoneNo, String emailId) {
+        if (hasText(phoneNo)) {
+            return new OtpTarget(phoneNo.trim(), OtpChannel.PHONE);
+        }
+
+        if (hasText(emailId)) {
+            return new OtpTarget(emailId.trim().toLowerCase(), OtpChannel.EMAIL);
+        }
+
+        throw new InvalidRequestException("Either phoneNo or emailId is required");
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private String resolvePrincipal(UserProfile user) {
+        if (hasText(user.getPhoneNo())) {
+            return user.getPhoneNo().trim();
+        }
+        return user.getEmailId() != null ? user.getEmailId().trim().toLowerCase() : null;
+    }
+
+    private record OtpTarget(String recipient, OtpChannel channel) {
     }
 }
